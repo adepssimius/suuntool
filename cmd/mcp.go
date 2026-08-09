@@ -3,6 +3,7 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 	"github.com/tajchert/suuntool/internal/api"
+	"github.com/tajchert/suuntool/internal/buildinfo"
 	"github.com/tajchert/suuntool/internal/mcp"
 )
 
@@ -22,17 +23,8 @@ Suunto endpoints directly with structured arguments.
 By default only read tools are exposed. --allow-write adds comment/react/edit/
 share/extensions/upload. --allow-destructive (requires --allow-write) adds
 delete/uncomment/unreact.`,
-	Example: `  # default: read-only tools
-  suuntool mcp
-
-  # allow comments, reactions, edits
-  suuntool mcp --allow-write
-
-  # additionally allow deletes
-  suuntool mcp --allow-write --allow-destructive
-
-  # Claude Desktop config snippet:
-  #   "mcpServers": { "suuntool": { "command": "suuntool", "args": ["mcp"] } }`,
+	// Example is built in init() so the snippet names whatever this binary is
+	// actually installed as — an agent copies it verbatim.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if flagMCPAllowDestructive && !flagMCPAllowWrite {
 			return &api.Error{
@@ -47,11 +39,25 @@ delete/uncomment/unreact.`,
 			AllowDestructive: flagMCPAllowDestructive,
 			BaseURL:          baseURL(),
 			Timeout:          pickTimeout(),
+			Version:          Version,
 		})
 	},
 }
 
 func init() {
+	n := buildinfo.ProgramName
+	mcpCmd.Example = `  # default: read-only tools
+  ` + n + ` mcp
+
+  # allow comments, reactions, edits
+  ` + n + ` mcp --allow-write
+
+  # additionally allow deletes
+  ` + n + ` mcp --allow-write --allow-destructive
+
+  # Claude Desktop config snippet:
+  #   "mcpServers": { "` + n + `": { "command": "` + n + `", "args": ["mcp"] } }`
+
 	mcpCmd.Flags().BoolVar(&flagMCPAllowWrite, "allow-write", false, "expose POST/PUT tools (comments, reactions, edits, share, upload)")
 	mcpCmd.Flags().BoolVar(&flagMCPAllowDestructive, "allow-destructive", false, "additionally expose DELETE tools (delete workout, uncomment, unreact); requires --allow-write")
 	rootCmd.AddCommand(mcpCmd)

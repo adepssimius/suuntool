@@ -63,7 +63,7 @@ type wellnessArgs struct {
 func authGate(d *deps) *sdkmcp.CallToolResult {
 	if d.session == nil {
 		return mapErrorToCallToolResult(&api.Error{
-			Code: "AUTH_EXPIRED", Message: "no session", Hint: "Run: suuntool login", HTTP: 401, Exit: 4,
+			Code: "AUTH_EXPIRED", Message: "no session", Hint: loginHint(), HTTP: 401, Exit: 4,
 		})
 	}
 	return nil

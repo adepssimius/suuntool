@@ -131,3 +131,40 @@ What a signing-key rotation feels like, in practice: `login` succeeds against yo
 ## Signing-key rotation
 
 Suunto rotates the embedded keys on major app version bumps. See `CONTRIBUTING.md` for the procedure — short version: refresh the key material per the new app release, update the five constants in `internal/auth/keys.go`, regenerate goldens from the Python diagnostics, and update the `expected*` constants in `internal/auth/*_test.go`. The test suite is the canary.
+
+## Build-time identity (`internal/buildinfo`)
+
+`internal/buildinfo.ProgramName` holds the name this binary is invoked as. It
+feeds `rootCmd.Use`, `version` output, the MCP server's `Implementation.Name`,
+and every `"Run: <name> login"` hint. It defaults to `"suuntool"`, so an
+unstamped build behaves exactly as it did before the package existed.
+
+Override it to ship the same source under a different name — a fork build that
+has to coexist with an upstream install on the same machine:
+
+```bash
+go build -ldflags \
+  "-X github.com/tajchert/suuntool/internal/buildinfo.ProgramName=mytool" -o mytool ./
+```
+
+`.goreleaser.yaml` reads `SUUNTOOL_PROGRAM_NAME` (defaulting to `suuntool`) for
+the binary name, the archive name, the cask, and that ldflag. `SUUNTOOL_TAP_OWNER`
+and `SUUNTOOL_TAP_REPO` redirect the Homebrew cask.
+
+Constraints worth knowing before touching this:
+
+- **`ProgramName` must keep a plain string-literal initializer.** The linker's
+  `-X` only rewrites package-level string vars whose initializer is a constant.
+  Deriving it from another variable makes the stamping silently no-op.
+- **`buildinfo` imports nothing.** That's what lets `cmd/`, `internal/api` and
+  `internal/mcp` all depend on it without an import cycle. Keep it a leaf.
+- **`cmd.Version` deliberately stays in `cmd`.** Moving it would change the
+  established goreleaser `-X` path, and the same linker rule above rules out a
+  back-compat alias. `internal/mcp` gets the version through `mcp.Opts.Version`
+  instead of importing `cmd` (which would be a cycle).
+- **`project_name` and `release.github.owner`/`name` are not templateable** —
+  goreleaser resolves both before templating runs. A fork publishing to its own
+  repo should skip the release pipe and use `gh release create`.
+- The session path (`~/.config/suuntool/session.json`) and the `SUUNTOOL_*` env
+  prefix are **not** parameterized, so a renamed build shares login state with
+  an upstream install by design.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/tajchert/suuntool/internal/api"
 	"github.com/tajchert/suuntool/internal/api/endpoints"
+	"github.com/tajchert/suuntool/internal/buildinfo"
 	"github.com/tajchert/suuntool/internal/output"
 	"github.com/tajchert/suuntool/internal/session"
 )
@@ -38,13 +39,13 @@ func newWellnessStreamCmd(stream endpoints.WellnessStream) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   string(stream),
 		Short: "Export " + string(stream) + " entries as NDJSON",
-		Example: "  suuntool wellness " + string(stream) + " > " + string(stream) + ".ndjson\n" +
-			"  suuntool wellness " + string(stream) + " --since 7d -o " + string(stream) + ".ndjson\n" +
-			"  suuntool wellness " + string(stream) + " --out ./export",
+		Example: "  " + buildinfo.ProgramName + " wellness " + string(stream) + " > " + string(stream) + ".ndjson\n" +
+			"  " + buildinfo.ProgramName + " wellness " + string(stream) + " --since 7d -o " + string(stream) + ".ndjson\n" +
+			"  " + buildinfo.ProgramName + " wellness " + string(stream) + " --out ./export",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := session.Load()
 			if err != nil {
-				return &api.Error{Code: "AUTH_EXPIRED", Message: "no saved session", Hint: "Run: suuntool login", Exit: 4}
+				return &api.Error{Code: "AUTH_EXPIRED", Message: "no saved session", Hint: "Run: " + buildinfo.ProgramName + " login", Exit: 4}
 			}
 			sinceMS, err := parseSince(flagWellnessSince)
 			if err != nil {

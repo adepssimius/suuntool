@@ -1,5 +1,14 @@
 # GoReleaser config for suuntool.
 # Docs: https://goreleaser.com
+#
+# SUUNTOOL_PROGRAM_NAME overrides the shipped binary name (and the archive and
+# cask that carry it), for forks that need a build coexisting with an upstream
+# install. Unset, every value below is exactly what it has always been.
+# SUUNTOOL_TAP_OWNER / SUUNTOOL_TAP_REPO likewise redirect the Homebrew cask.
+#
+# project_name and release.github.owner/name are deliberately NOT templated —
+# goreleaser resolves both before templating runs, so they cannot be. A fork
+# publishing elsewhere should skip goreleaser's release pipe and use `gh`.
 version: 2
 
 project_name: suuntool
@@ -11,7 +20,7 @@ before:
 builds:
   - id: suuntool
     main: ./
-    binary: suuntool
+    binary: '{{ envOrDefault "SUUNTOOL_PROGRAM_NAME" "suuntool" }}'
     env:
       - CGO_ENABLED=0
     goos:
@@ -25,11 +34,12 @@ builds:
     ldflags:
       - -s -w
       - -X github.com/tajchert/suuntool/cmd.Version={{ .Version }}
+      - -X github.com/tajchert/suuntool/internal/buildinfo.ProgramName={{ envOrDefault "SUUNTOOL_PROGRAM_NAME" "suuntool" }}
 
 archives:
   - id: default
     name_template: >-
-      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+      {{ envOrDefault "SUUNTOOL_PROGRAM_NAME" "suuntool" }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
     formats:
       - tar.gz
     files:
@@ -37,18 +47,20 @@ archives:
       - LICENSE
       - CONTRIBUTING.md
 
+# The post-install hook below is not templateable, so a renamed build should
+# skip cask generation entirely: goreleaser release --skip=homebrew
 homebrew_casks:
-  - name: suuntool
+  - name: '{{ envOrDefault "SUUNTOOL_PROGRAM_NAME" "suuntool" }}'
     ids:
       - default
     binaries:
-      - suuntool
+      - '{{ envOrDefault "SUUNTOOL_PROGRAM_NAME" "suuntool" }}'
     homepage: "https://github.com/tajchert/suuntool"
     description: "Unofficial CLI for the Suunto / Sports-Tracker API"
     license: "MIT"
     repository:
-      owner: tajchert
-      name: homebrew-tap
+      owner: '{{ envOrDefault "SUUNTOOL_TAP_OWNER" "tajchert" }}'
+      name: '{{ envOrDefault "SUUNTOOL_TAP_REPO" "homebrew-tap" }}'
     hooks:
       post:
         install: |
