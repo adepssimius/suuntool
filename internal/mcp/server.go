@@ -7,6 +7,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tajchert/suuntool/internal/api"
+	"github.com/tajchert/suuntool/internal/buildinfo"
 	"github.com/tajchert/suuntool/internal/session"
 )
 
@@ -19,6 +20,11 @@ type Opts struct {
 	BaseURL          string
 	Timeout          time.Duration
 	Transport        sdkmcp.Transport
+
+	// Version is reported to MCP clients in the initialize handshake. Empty
+	// falls back to "0", which is what this server advertised before the
+	// build version was plumbed through.
+	Version string
 }
 
 // Run starts the MCP server and blocks until the context is cancelled or the
@@ -39,7 +45,11 @@ func Run(ctx context.Context, o Opts) error {
 	tl := api.NewTimelineClient(sessionKey, timeout)
 	d := &deps{client: cl, timelineClient: tl, session: sess}
 
-	s := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "suuntool", Version: "0"}, nil)
+	ver := o.Version
+	if ver == "" {
+		ver = "0"
+	}
+	s := sdkmcp.NewServer(&sdkmcp.Implementation{Name: buildinfo.ProgramName, Version: ver}, nil)
 	registerAll(s, d, o.AllowWrite, o.AllowDestructive)
 
 	t := o.Transport

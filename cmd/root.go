@@ -13,6 +13,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/tajchert/suuntool/internal/api"
+	"github.com/tajchert/suuntool/internal/buildinfo"
 	"github.com/tajchert/suuntool/internal/output"
 	"github.com/tajchert/suuntool/internal/session"
 )
@@ -41,9 +42,9 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "suuntool",
+	Use:   buildinfo.ProgramName,
 	Short: "Unofficial CLI for the Suunto / Sports-Tracker API",
-	Long: `suuntool is a command-line client for the (unofficial, reverse-engineered)
+	Long: buildinfo.ProgramName + ` is a command-line client for the (unofficial, reverse-engineered)
 Suunto / Sports-Tracker API. v1 covers login and profile read-side endpoints.
 
 Environment variables:
@@ -104,7 +105,7 @@ func authedClient() (*api.Client, *session.Session, error) {
 			return nil, nil, &api.Error{
 				Code:    "AUTH_EXPIRED",
 				Message: "no saved session",
-				Hint:    "Run: suuntool login",
+				Hint:    "Run: " + buildinfo.ProgramName + " login",
 				Exit:    ExitAuth,
 			}
 		}

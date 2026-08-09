@@ -6,7 +6,13 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tajchert/suuntool/internal/api"
+	"github.com/tajchert/suuntool/internal/buildinfo"
 )
+
+// loginHint is the remediation hint attached to AUTH_EXPIRED tool results.
+// Built at call time rather than baked in as a literal so a binary shipped
+// under a different name tells the agent the command that actually exists.
+func loginHint() string { return "Run: " + buildinfo.ProgramName + " login" }
 
 // toolResult is an SDK-agnostic representation of a tool call result.
 // server.go (Task 4) translates this into the SDK's CallToolResult shape.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net"
+
+	"github.com/tajchert/suuntool/internal/buildinfo"
 )
 
 // multiCloser wraps a primary reader and closes both the inner reader (e.g. gzip)
@@ -60,7 +62,7 @@ func (c *Client) DoStream(ctx context.Context, method, path string, body io.Read
 		resp.Body.Close()
 		switch {
 		case resp.StatusCode == 401:
-			return nil, &Error{Code: "AUTH_EXPIRED", Message: "session rejected", Hint: "Run: suuntool login", HTTP: 401, Exit: 4}
+			return nil, &Error{Code: "AUTH_EXPIRED", Message: "session rejected", Hint: "Run: " + buildinfo.ProgramName + " login", HTTP: 401, Exit: 4}
 		case resp.StatusCode == 403:
 			return nil, &Error{Code: "FORBIDDEN", Message: snippet(b), HTTP: 403, Exit: 7}
 		case resp.StatusCode == 404:
