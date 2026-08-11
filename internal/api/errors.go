@@ -11,11 +11,21 @@ type Error struct {
 	Exit    int // process exit code (cmd.Exit*)
 }
 
+// Error renders the code, HTTP status, message, and — when there is one — the
+// hint. The hint is the actionable half of an error ("Run: suuntool login"),
+// and cmd.Execute prints nothing but Error(), so omitting it here meant the
+// CLI never showed a hint at all while the MCP adapter always did.
 func (e *Error) Error() string {
+	var s string
 	if e.HTTP != 0 {
-		return fmt.Sprintf("%s (HTTP %d): %s", e.Code, e.HTTP, e.Message)
+		s = fmt.Sprintf("%s (HTTP %d): %s", e.Code, e.HTTP, e.Message)
+	} else {
+		s = fmt.Sprintf("%s: %s", e.Code, e.Message)
 	}
-	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+	if e.Hint != "" {
+		s += "\nhint: " + e.Hint
+	}
+	return s
 }
 
 func (e *Error) ExitCode() int { return e.Exit }
