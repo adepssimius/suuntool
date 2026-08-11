@@ -12,10 +12,33 @@ import (
 	"github.com/tajchert/suuntool/internal/api"
 )
 
-// LatLon is a latitude/longitude pair as returned by the workout API.
+// LatLon is a position as returned by the workout API.
+//
+// The wire fields are x and y, not latitude and longitude: x is the longitude
+// and y the latitude. Decoding into latitude/longitude tags therefore matched
+// nothing and every position silently came back {0, 0}. Latitude and Longitude
+// are kept — they are the names callers actually want — and populated from x/y
+// during decode.
 type LatLon struct {
+	X         float64 `json:"x"`
+	Y         float64 `json:"y"`
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
+}
+
+// UnmarshalJSON reads the wire's x/y and mirrors them into Latitude/Longitude.
+// A payload that supplies latitude/longitude directly still works.
+func (p *LatLon) UnmarshalJSON(b []byte) error {
+	type latLonWire LatLon // alias sheds this method, avoiding recursion
+	var w latLonWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	if w.Latitude == 0 && w.Longitude == 0 {
+		w.Latitude, w.Longitude = w.Y, w.X
+	}
+	*p = LatLon(w)
+	return nil
 }
 
 // WorkoutTSS is the training stress score block embedded in workout responses.
