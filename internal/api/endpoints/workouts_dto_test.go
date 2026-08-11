@@ -155,7 +155,7 @@ func TestGetWorkout_DecodesAnnotationFields(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "long loop with a friend", w.Description)
-	assert.Equal(t, []endpoints.TagID{"t1", "t2"}, w.UserTags)
+	assert.Equal(t, []string{"t1", "t2"}, w.UserTags)
 	require.Len(t, w.UserTagData, 2)
 	assert.Equal(t, "hiking", w.UserTagData[0].Name)
 	assert.Equal(t, []string{"TRAIL"}, w.SuuntoTags)
@@ -216,15 +216,6 @@ func TestGetWorkout_RejectsMalformedJSON(t *testing.T) {
 	client := api.NewClient(srv.URL+"/v1/", "SK", 0)
 	_, err := endpoints.GetWorkout(context.Background(), client, "wk1")
 	require.Error(t, err)
-}
-
-// TestTagID_AcceptsStringOrNumber covers the unpinned tag-id wire type.
-func TestTagID_AcceptsStringOrNumber(t *testing.T) {
-	var got struct {
-		Tags []endpoints.TagID `json:"userTags"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(`{"userTags":["abc",42,null]}`), &got))
-	assert.Equal(t, []endpoints.TagID{"abc", "42", ""}, got.Tags)
 }
 
 func TestGetWorkoutRaw_ReturnsPayloadVerbatim(t *testing.T) {

@@ -39,39 +39,10 @@ type WorkoutHRData struct {
 	WorkoutMaxHR *float64 `json:"workoutMaxHR,omitempty"`
 }
 
-// TagID is a user-tag identifier. The wire type is not yet pinned against a
-// live response — Suunto uses opaque string keys for most resources, but tag
-// ids may well be numeric — so it decodes from either a JSON string or a
-// number and always re-encodes as a string. Tighten to a plain string once a
-// real /v1/user/tag response confirms the shape.
-type TagID string
-
-// UnmarshalJSON accepts a JSON string, number, or null.
-func (t *TagID) UnmarshalJSON(b []byte) error {
-	s := strings.TrimSpace(string(b))
-	if s == "null" {
-		return nil
-	}
-	if strings.HasPrefix(s, `"`) {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*t = TagID(v)
-		return nil
-	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*t = TagID(n.String())
-	return nil
-}
-
 // WorkoutUserTag is one entry of the workout's userTagData array — a tag id
 // with its name already resolved by the server.
 type WorkoutUserTag struct {
-	ID               TagID  `json:"id"`
+	ID               string `json:"id"`
 	Name             string `json:"name,omitempty"`
 	LastAddedDate    int64  `json:"lastAddedDate,omitempty"`    // unix ms
 	LastModifiedDate int64  `json:"lastModifiedDate,omitempty"` // unix ms
@@ -201,7 +172,7 @@ type RemoteSyncedWorkout struct {
 	// name-resolved companion to userTags and is returned on the list
 	// endpoint, so it belongs here rather than on the detail type.
 	Description string           `json:"description,omitempty"`
-	UserTags    []TagID          `json:"userTags,omitempty"`
+	UserTags    []string         `json:"userTags,omitempty"`
 	UserTagData []WorkoutUserTag `json:"userTagData,omitempty"`
 	SuuntoTags  []string         `json:"suuntoTags,omitempty"`
 
@@ -255,13 +226,13 @@ func (w RemoteSyncedWorkout) Tags() []string {
 				out = append(out, t.Name)
 				continue
 			}
-			out = append(out, string(t.ID))
+			out = append(out, t.ID)
 		}
 		return out
 	}
 	out := make([]string, 0, len(w.UserTags))
 	for _, id := range w.UserTags {
-		out = append(out, string(id))
+		out = append(out, id)
 	}
 	return out
 }
