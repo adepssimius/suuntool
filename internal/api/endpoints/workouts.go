@@ -3,6 +3,7 @@ package endpoints
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -38,36 +39,195 @@ type WorkoutHRData struct {
 	WorkoutMaxHR *float64 `json:"workoutMaxHR,omitempty"`
 }
 
-// RemoteSyncedWorkout is the list-safe shape returned by /v1/workouts and
-// /v1/workouts/{username}/public. It also contains fields shared with
-// /v1/workouts/{key}; detail-only fields live in RemoteSyncedWorkoutDetail.
+// TagID is a user-tag identifier. The wire type is not yet pinned against a
+// live response — Suunto uses opaque string keys for most resources, but tag
+// ids may well be numeric — so it decodes from either a JSON string or a
+// number and always re-encodes as a string. Tighten to a plain string once a
+// real /v1/user/tag response confirms the shape.
+type TagID string
+
+// UnmarshalJSON accepts a JSON string, number, or null.
+func (t *TagID) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "null" {
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+		*t = TagID(v)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	*t = TagID(n.String())
+	return nil
+}
+
+// WorkoutUserTag is one entry of the workout's userTagData array — a tag id
+// with its name already resolved by the server.
+type WorkoutUserTag struct {
+	ID   TagID  `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// RemoteSyncedWorkout is the shape returned by /v1/workouts (list),
+// /v1/workouts/{username}/public, and /v1/workouts/{key} (detail). The server
+// returns one shape for all three; the only meaningful difference is that the
+// detail response also carries the heavy `extensions` array, which lives on
+// RemoteSyncedWorkoutDetail.
+//
+// Field coverage is deliberately exhaustive: encoding/json silently discards
+// any server key without a matching tag, so an incomplete struct is a lossy
+// read path with no error to alert you. Decoding is tolerant of per-field type
+// mismatches (see decodeWorkout) so that a wrong guess below degrades to one
+// zero-valued field rather than a broken read.
 type RemoteSyncedWorkout struct {
-	Key               string         `json:"key"`
-	Username          string         `json:"username"`
-	ActivityID        int            `json:"activityId"`
-	StartTime         int64          `json:"startTime"`     // unix ms
-	StopTime          int64          `json:"stopTime"`      // unix ms
-	TotalTime         float64        `json:"totalTime"`     // seconds
-	TotalDistance     float64        `json:"totalDistance"` // meters
-	TotalAscent       float64        `json:"totalAscent"`
-	TotalDescent      float64        `json:"totalDescent"`
-	MaxSpeed          float64        `json:"maxSpeed,omitempty"`
-	Polyline          string         `json:"polyline,omitempty"`
-	StepCount         int            `json:"stepCount,omitempty"`
-	RecoveryTime      int            `json:"recoveryTime,omitempty"`
-	EnergyConsumption *float64       `json:"energyConsumption,omitempty"`
-	HRData            *WorkoutHRData `json:"hrdata,omitempty"`
-	TSS               *WorkoutTSS    `json:"tss,omitempty"`
-	TSSList           []WorkoutTSS   `json:"tssList,omitempty"`
-	StartPosition     *LatLon        `json:"startPosition,omitempty"`
-	StopPosition      *LatLon        `json:"stopPosition,omitempty"`
-	CenterPosition    *LatLon        `json:"centerPosition,omitempty"`
+	// Identity.
+	Key        string `json:"key"`
+	WorkoutKey string `json:"workoutKey,omitempty"`
+	Username   string `json:"username"`
+	ActivityID int    `json:"activityId"`
+
+	// Timing. All timestamps are unix ms; TotalTime is seconds.
+	StartTime           int64   `json:"startTime"`
+	StopTime            int64   `json:"stopTime"`
+	Created             int64   `json:"created,omitempty"`
+	LastModified        int64   `json:"lastModified,omitempty"`
+	TimeOffsetInMinutes int     `json:"timeOffsetInMinutes"`
+	TotalTime           float64 `json:"totalTime"`
+
+	// Distance and elevation, in meters.
+	TotalDistance          float64  `json:"totalDistance"`
+	TotalAscent            float64  `json:"totalAscent"`
+	TotalDescent           float64  `json:"totalDescent"`
+	MaxAltitude            *float64 `json:"maxAltitude,omitempty"`
+	MinAltitude            *float64 `json:"minAltitude,omitempty"`
+	EstimatedFloorsClimbed *float64 `json:"estimatedFloorsClimbed,omitempty"`
+
+	// Rates and effort.
+	MaxSpeed          float64  `json:"maxSpeed,omitempty"`
+	AvgSpeed          *float64 `json:"avgSpeed,omitempty"`
+	AvgPace           *float64 `json:"avgPace,omitempty"`
+	AvgPower          *float64 `json:"avgPower,omitempty"`
+	StepCount         int      `json:"stepCount,omitempty"`
+	EnergyConsumption *float64 `json:"energyConsumption,omitempty"`
+
+	// Recovery, in seconds.
+	RecoveryTime           int `json:"recoveryTime,omitempty"`
+	CumulativeRecoveryTime int `json:"cumulativeRecoveryTime,omitempty"`
+
+	// Seconds spent in each heart-rate zone.
+	TimeInZone0 *float64 `json:"timeInZone0,omitempty"`
+	TimeInZone1 *float64 `json:"timeInZone1,omitempty"`
+	TimeInZone2 *float64 `json:"timeInZone2,omitempty"`
+	TimeInZone3 *float64 `json:"timeInZone3,omitempty"`
+	TimeInZone4 *float64 `json:"timeInZone4,omitempty"`
+	TimeInZone5 *float64 `json:"timeInZone5,omitempty"`
+
+	// Annotation — how a workout carries human intent. userTagData is the
+	// name-resolved companion to userTags and is returned on the list
+	// endpoint, so it belongs here rather than on the detail type.
+	Description string           `json:"description,omitempty"`
+	UserTags    []TagID          `json:"userTags,omitempty"`
+	UserTagData []WorkoutUserTag `json:"userTagData,omitempty"`
+	SuuntoTags  []string         `json:"suuntoTags,omitempty"`
+
+	// Social counters. Not omitempty — a zero count is a real answer.
+	CommentCount  int `json:"commentCount"`
+	ReactionCount int `json:"reactionCount"`
+	PictureCount  int `json:"pictureCount"`
+	ViewCount     int `json:"viewCount"`
+
+	// Visibility. sharingFlags is the bitmask the count endpoint also takes;
+	// the per-channel flags mirror it.
+	SharingFlags       int   `json:"sharingFlags"`
+	VisibilityExplore  *bool `json:"visibilityExplore,omitempty"`
+	VisibilityFriends  *bool `json:"visibilityFriends,omitempty"`
+	VisibilityGroups   *bool `json:"visibilityGroups,omitempty"`
+	VisibilityFacebook *bool `json:"visibilityFacebook,omitempty"`
+	VisibilityTwitter  *bool `json:"visibilityTwitter,omitempty"`
+
+	// Provenance.
+	IsManuallyAdded bool `json:"isManuallyAdded"`
+
+	// Structured blocks.
+	HRData         *WorkoutHRData `json:"hrdata,omitempty"`
+	TSS            *WorkoutTSS    `json:"tss,omitempty"`
+	TSSList        []WorkoutTSS   `json:"tssList,omitempty"`
+	StartPosition  *LatLon        `json:"startPosition,omitempty"`
+	StopPosition   *LatLon        `json:"stopPosition,omitempty"`
+	CenterPosition *LatLon        `json:"centerPosition,omitempty"`
+	Polyline       string         `json:"polyline,omitempty"`
+
+	// Shapes not yet confirmed against a live response. Kept as RawMessage so
+	// they round-trip losslessly instead of risking a decode failure on a
+	// guessed type; promote them to concrete structs once verified.
+	Cadence   json.RawMessage `json:"cadence,omitempty"`
+	Rankings  json.RawMessage `json:"rankings,omitempty"`
+	ZoneSense json.RawMessage `json:"zoneSense,omitempty"`
+}
+
+// Tags returns the workout's tag names, preferring the server-resolved names
+// in userTagData and falling back to bare ids from userTags.
+func (w RemoteSyncedWorkout) Tags() []string {
+	if len(w.UserTagData) > 0 {
+		out := make([]string, 0, len(w.UserTagData))
+		for _, t := range w.UserTagData {
+			if t.Name != "" {
+				out = append(out, t.Name)
+				continue
+			}
+			out = append(out, string(t.ID))
+		}
+		return out
+	}
+	out := make([]string, 0, len(w.UserTags))
+	for _, id := range w.UserTags {
+		out = append(out, string(id))
+	}
+	return out
 }
 
 // RemoteSyncedWorkoutDetail adds heavier fields returned by /v1/workouts/{key}.
 type RemoteSyncedWorkoutDetail struct {
 	RemoteSyncedWorkout
 	Extensions []json.RawMessage `json:"extensions,omitempty"`
+}
+
+// Pretty renders the full record as key/value lines. The one-line
+// RemoteSyncedWorkout.Pretty() is right for a list row but hides exactly the
+// annotation fields (description, tags) you fetch a single workout to read.
+func (w RemoteSyncedWorkoutDetail) Pretty() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "key:          %s\n", w.Key)
+	fmt.Fprintf(&sb, "start:        %s\n", time.Unix(0, w.StartTime*int64(time.Millisecond)).Local().Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&sb, "activity:     %s (act=%d)\n", ActivityName(w.ActivityID), w.ActivityID)
+	fmt.Fprintf(&sb, "distance:     %s\n", formatKm(w.TotalDistance))
+	fmt.Fprintf(&sb, "duration:     %s\n", formatDuration(w.TotalTime))
+	fmt.Fprintf(&sb, "ascent:       %.0f m\n", w.TotalAscent)
+	fmt.Fprintf(&sb, "descent:      %.0f m\n", w.TotalDescent)
+	if w.Description != "" {
+		fmt.Fprintf(&sb, "description:  %s\n", w.Description)
+	}
+	if tags := w.Tags(); len(tags) > 0 {
+		fmt.Fprintf(&sb, "tags:         %s\n", strings.Join(tags, ", "))
+	}
+	if len(w.SuuntoTags) > 0 {
+		fmt.Fprintf(&sb, "suuntoTags:   %s\n", strings.Join(w.SuuntoTags, ", "))
+	}
+	fmt.Fprintf(&sb, "comments:     %d\n", w.CommentCount)
+	fmt.Fprintf(&sb, "reactions:    %d\n", w.ReactionCount)
+	fmt.Fprintf(&sb, "views:        %d\n", w.ViewCount)
+	fmt.Fprintf(&sb, "sharingFlags: %d", w.SharingFlags)
+	if len(w.Extensions) > 0 {
+		fmt.Fprintf(&sb, "\nextensions:   %d", len(w.Extensions))
+	}
+	return sb.String()
 }
 
 // Pretty returns a single summary line for the workout.
@@ -324,8 +484,13 @@ func ListWorkouts(ctx context.Context, c *api.Client, opts ListWorkoutsOpts) (*W
 		return nil, err
 	}
 
-	items, rawMeta, err := api.DecodeAskoWithMeta[[]RemoteSyncedWorkout](body)
+	payload, rawMeta, err := api.DecodeAskoWithMeta[json.RawMessage](body)
 	if err != nil {
+		return nil, err
+	}
+
+	var items []RemoteSyncedWorkout
+	if err := decodeWorkoutPayload(payload, &items); err != nil {
 		return nil, err
 	}
 
@@ -345,17 +510,84 @@ func ListWorkouts(ctx context.Context, c *api.Client, opts ListWorkoutsOpts) (*W
 	return &WorkoutList{Items: items, Until: until}, nil
 }
 
+// decodeWorkoutPayload unmarshals a workout payload into v, tolerating
+// per-field type mismatches.
+//
+// The workout struct covers ~55 server keys, and the wire type of several of
+// them has not been confirmed against a live response. encoding/json keeps
+// decoding after a type mismatch and reports it at the end, so ignoring
+// *json.UnmarshalTypeError degrades a wrong guess to a single zero-valued
+// field instead of failing the whole read. Genuinely malformed JSON — the case
+// that means Suunto changed the response shape — still errors.
+func decodeWorkoutPayload(payload json.RawMessage, v any) error {
+	err := json.Unmarshal(payload, v)
+	if err == nil {
+		return nil
+	}
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) {
+		return nil
+	}
+	return &api.Error{Code: "BAD_ENVELOPE", Message: err.Error(), Exit: 5}
+}
+
 // GetWorkout fetches a single workout by key.
 func GetWorkout(ctx context.Context, c *api.Client, key string) (*RemoteSyncedWorkoutDetail, error) {
 	body, err := c.Do(ctx, "GET", "workouts/"+key, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	w, err := api.DecodeAsko[RemoteSyncedWorkoutDetail](body)
+	payload, err := api.DecodeAsko[json.RawMessage](body)
 	if err != nil {
 		return nil, err
 	}
+	var w RemoteSyncedWorkoutDetail
+	if err := decodeWorkoutPayload(payload, &w); err != nil {
+		return nil, err
+	}
 	return &w, nil
+}
+
+// GetWorkoutRaw fetches a single workout and returns the server's payload
+// verbatim, bypassing the typed struct.
+//
+// The typed path above is the default and aims to be complete, but no struct
+// can stay ahead of a server that adds keys. This is the documented escape
+// hatch for reading a field suuntool does not model yet — the read-side
+// counterpart to EditWorkout, which has always returned RawMessage.
+func GetWorkoutRaw(ctx context.Context, c *api.Client, key string) (json.RawMessage, error) {
+	body, err := c.Do(ctx, "GET", "workouts/"+key, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeAsko[json.RawMessage](body)
+}
+
+// ListWorkoutsRaw is the raw-payload counterpart to ListWorkouts. It returns
+// the page's payload array verbatim along with the pagination cursor.
+func ListWorkoutsRaw(ctx context.Context, c *api.Client, opts ListWorkoutsOpts) (json.RawMessage, int64, error) {
+	limit := opts.Limit
+	if limit == 0 {
+		limit = 20
+	}
+	path := fmt.Sprintf("workouts?since=%d&limit=%d&offset=%d", opts.Since, limit, opts.Offset)
+	body, err := c.Do(ctx, "GET", path, nil, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	payload, rawMeta, err := api.DecodeAskoWithMeta[json.RawMessage](body)
+	if err != nil {
+		return nil, 0, err
+	}
+	var until int64
+	if len(rawMeta) > 0 {
+		var meta struct {
+			Until int64 `json:"until"`
+		}
+		_ = json.Unmarshal(rawMeta, &meta)
+		until = meta.Until
+	}
+	return payload, until, nil
 }
 
 // WorkoutCount is returned by /v1/workouts/count.

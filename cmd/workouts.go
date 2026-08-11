@@ -100,6 +100,7 @@ var (
 	workoutsListOffset  int
 	workoutsListSummary bool
 	workoutsListStream  bool
+	workoutsListRaw     bool
 )
 
 var workoutsListCmd = &cobra.Command{
@@ -128,6 +129,9 @@ stdout or, with -o, to a file. Mutually exclusive with --summary.`,
 		if workoutsListStream && workoutsListSummary {
 			return &api.Error{Code: "USAGE", Message: "--stream and --summary are mutually exclusive", Exit: ExitUsage}
 		}
+		if workoutsListRaw && (workoutsListStream || workoutsListSummary) {
+			return &api.Error{Code: "USAGE", Message: "--raw cannot be combined with --stream or --summary", Exit: ExitUsage}
+		}
 		if !workoutsListStream && workoutsListLimit > 100 {
 			return fmt.Errorf("--limit must be <= 100 (server maximum per page); got %d (use --stream to auto-paginate)", workoutsListLimit)
 		}
@@ -154,6 +158,16 @@ stdout or, with -o, to a file. Mutually exclusive with --summary.`,
 		limit := workoutsListLimit
 		if limit == 0 {
 			limit = 20
+		}
+
+		if workoutsListRaw {
+			payload, _, err := endpoints.ListWorkoutsRaw(ctx, c, endpoints.ListWorkoutsOpts{
+				Since: since, Limit: limit, Offset: workoutsListOffset,
+			})
+			if err != nil {
+				return err
+			}
+			return emit(payload)
 		}
 
 		// Fetch pages, advancing the Since cursor, until we have enough items
@@ -248,12 +262,20 @@ func streamWorkouts(ctx context.Context, c *api.Client, since int64, offset, cap
 	}
 }
 
+var workoutsGetRaw bool
+
 var workoutsGetCmd = &cobra.Command{
 	Use:   "get <key>",
 	Short: "Fetch a single workout by key",
 	Args:  cobra.ExactArgs(1),
+	Long: `Fetch one workout, including its description and user tags.
+
+Pass --raw to emit the server's payload verbatim instead of the typed struct.
+The typed struct aims to cover every field the server returns, but --raw is the
+guaranteed-lossless view when you need a key suuntool does not model yet.`,
 	Example: `  suuntool workouts get abc123
-  suuntool workouts get abc123 --format json`,
+  suuntool workouts get abc123 --format json
+  suuntool workouts get abc123 --raw`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := authedClient()
 		if err != nil {
@@ -261,6 +283,13 @@ var workoutsGetCmd = &cobra.Command{
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), pickTimeout())
 		defer cancel()
+		if workoutsGetRaw {
+			payload, err := endpoints.GetWorkoutRaw(ctx, c, args[0])
+			if err != nil {
+				return err
+			}
+			return emit(payload)
+		}
 		w, err := endpoints.GetWorkout(ctx, c, args[0])
 		if err != nil {
 			return err
@@ -1094,6 +1123,9 @@ func init() {
 	workoutsListCmd.Flags().IntVar(&workoutsListOffset, "offset", 0, "Page offset for first request")
 	workoutsListCmd.Flags().BoolVar(&workoutsListSummary, "summary", false, "Aggregate the fetched workouts into totals (distance/time/ascent + per-activity) instead of listing items")
 	workoutsListCmd.Flags().BoolVar(&workoutsListStream, "stream", false, "Emit NDJSON (one workout per line) and auto-paginate across all 'until' cursors; --limit becomes optional cap (0=unbounded)")
+
+	workoutsListCmd.Flags().BoolVar(&workoutsListRaw, "raw", false, "Emit the server payload verbatim instead of the typed struct (single page; not compatible with --stream/--summary)")
+	workoutsGetCmd.Flags().BoolVar(&workoutsGetRaw, "raw", false, "Emit the server payload verbatim instead of the typed struct")
 
 	workoutsCountCmd.Flags().StringVar(&workoutsCountUntil, "until", "", "Upper bound timestamp (unix ms, RFC3339, YYYY-MM-DD, duration like 7d, or keyword; default = now)")
 	workoutsCountCmd.Flags().IntVar(&workoutsCountSharingFlags, "sharing-flags", 0, "Sharing flags filter (server-required param)")

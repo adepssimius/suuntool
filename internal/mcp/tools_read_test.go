@@ -224,6 +224,47 @@ func TestTool_WorkoutsGet(t *testing.T) {
 	}
 }
 
+// The annotation fields are the reason the read DTO was completed: an agent
+// asking "which workouts did I do with someone" needs description and tags
+// without having to write to the workout to see them.
+func TestTool_WorkoutsGet_ExposesAnnotationFields(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"description":"long loop with a friend","userTags":["t1"],"userTagData":[{"id":"t1","name":"with-company"}],"suuntoTags":["TRAIL"],"commentCount":2},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1"})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if sc["description"] != "long loop with a friend" {
+		t.Fatalf("expected description, got %v", sc["description"])
+	}
+	tagData, ok := sc["userTagData"].([]any)
+	if !ok || len(tagData) != 1 {
+		t.Fatalf("expected userTagData, got %v", sc["userTagData"])
+	}
+	if name := tagData[0].(map[string]any)["name"]; name != "with-company" {
+		t.Fatalf("expected resolved tag name, got %v", name)
+	}
+}
+
+func TestTool_WorkoutsGet_Raw(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","somethingSuuntoolDoesNotModel":42},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1", "raw": true})
+	mustOK(t, res)
+	if len(res.Content) == 0 {
+		t.Fatal("expected raw payload content")
+	}
+	text := res.Content[0].(*sdkmcp.TextContent).Text
+	if !strings.Contains(text, "somethingSuuntoolDoesNotModel") {
+		t.Fatalf("raw mode should pass unmodelled keys through, got %s", text)
+	}
+}
+
 func TestTool_WorkoutsCount(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/workouts/count" {

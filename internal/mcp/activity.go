@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -30,6 +31,13 @@ type perActivityWithName struct {
 type workoutListView struct {
 	Items []workoutWithName `json:"items"`
 	Until int64             `json:"until"`
+}
+
+// rawListView mirrors workoutListView for the raw passthrough: the payload
+// array verbatim, plus the pagination cursor the caller still needs.
+type rawListView struct {
+	Items json.RawMessage `json:"items"`
+	Until int64           `json:"until"`
 }
 
 // workoutStatsView shadows AllStats with name-enriched rows. The remaining
