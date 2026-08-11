@@ -31,26 +31,10 @@ func TestListUserTags_DecodesVocabulary(t *testing.T) {
 	list, err := endpoints.ListUserTags(context.Background(), client)
 	require.NoError(t, err)
 	require.Len(t, list.Items, 2)
-	assert.Equal(t, endpoints.TagID("t1"), list.Items[0].ID)
+	assert.Equal(t, "t1", list.Items[0].ID)
 	assert.Equal(t, "with-company", list.Items[0].Name)
 	assert.Equal(t, int64(1700000000000), list.Items[0].LastAddedDate)
 	assert.Zero(t, list.Items[1].LastAddedDate)
-}
-
-// The wire type of a tag id is unconfirmed, so the decoder has to survive
-// either shape rather than breaking the only route to a tag id.
-func TestListUserTags_AcceptsNumericIDs(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"error":null,"payload":[{"id":42,"name":"hiking"}]}`))
-	}))
-	defer srv.Close()
-
-	client := api.NewClient(srv.URL+"/v1/", "SK", 0)
-	list, err := endpoints.ListUserTags(context.Background(), client)
-	require.NoError(t, err)
-	require.Len(t, list.Items, 1)
-	assert.Equal(t, endpoints.TagID("42"), list.Items[0].ID)
 }
 
 func TestListUserTags_EmptyVocabulary(t *testing.T) {

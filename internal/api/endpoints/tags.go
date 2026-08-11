@@ -4,43 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/tajchert/suuntool/internal/api"
 )
-
-// TagID is a user-tag identifier. The wire type is not yet pinned against a
-// live response — Suunto uses opaque string keys for most resources, but tag
-// ids may well be numeric — so it decodes from either a JSON string or a
-// number and always re-encodes as a string.
-//
-// NOTE: feat/workout-read-dto declares an identical TagID in workouts.go for
-// the workout's userTags/userTagData fields. If both branches land, drop this
-// copy and keep the one in workouts.go.
-type TagID string
-
-// UnmarshalJSON accepts a JSON string, number, or null.
-func (t *TagID) UnmarshalJSON(b []byte) error {
-	s := strings.TrimSpace(string(b))
-	if s == "null" {
-		return nil
-	}
-	if strings.HasPrefix(s, `"`) {
-		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
-			return err
-		}
-		*t = TagID(v)
-		return nil
-	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	*t = TagID(n.String())
-	return nil
-}
 
 // UserTag is one entry of the account's tag vocabulary, from /v1/user/tag.
 //
@@ -48,7 +15,7 @@ func (t *TagID) UnmarshalJSON(b []byte) error {
 // that already carries the tag — and an id is what `workouts edit` needs to set
 // userTags.
 type UserTag struct {
-	ID               TagID  `json:"id"`
+	ID               string `json:"id"`
 	Name             string `json:"name"`
 	LastAddedDate    int64  `json:"lastAddedDate,omitempty"`    // unix ms
 	LastModifiedDate int64  `json:"lastModifiedDate,omitempty"` // unix ms
