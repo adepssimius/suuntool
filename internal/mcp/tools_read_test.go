@@ -213,7 +213,8 @@ func TestTool_WorkoutsGet(t *testing.T) {
 	})
 	defer srv.Close()
 	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
-	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1"})
+	// extensions are omitted by default now, so ask for them explicitly.
+	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1", "include_heavy": true})
 	mustOK(t, res)
 	sc := res.StructuredContent.(map[string]any)
 	if sc["activityName"] != "RUNNING" {
@@ -550,17 +551,73 @@ func TestTool_WorkoutsList_ExcludeAppliesPerItem(t *testing.T) {
 	}
 }
 
-// No projection args must leave the response byte-identical to before.
-func TestTool_WorkoutsGet_NoProjectionIsUnchanged(t *testing.T) {
+// A default call must leave every non-heavy field untouched — the default
+// omission is scoped to polyline and extensions, nothing else.
+func TestTool_WorkoutsGet_DefaultKeepsEverythingElse(t *testing.T) {
 	srv := newSuuntoStub(t, map[string]string{
-		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"polyline":"KEEP"},"error":null,"metadata":null}`,
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"stepCount":8400,"totalDistance":42,"polyline":"DROPPED"},"error":null,"metadata":null}`,
 	})
 	defer srv.Close()
 	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
 	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1"})
 	mustOK(t, res)
 	sc := res.StructuredContent.(map[string]any)
-	if sc["polyline"] != "KEEP" {
-		t.Fatalf("unprojected response should keep everything: %v", sc)
+	if sc["stepCount"] != float64(8400) || sc["totalDistance"] != float64(42) {
+		t.Fatalf("non-heavy fields must survive the default: %v", sc)
+	}
+	if _, ok := sc["polyline"]; ok {
+		t.Fatalf("polyline should be omitted: %v", sc)
+	}
+}
+
+func TestResolveExclude_DefaultsToHeavyFields(t *testing.T) {
+	got := resolveExclude(nil, nil, false)
+	if len(got) != 2 || got[0] != "polyline" || got[1] != "extensions" {
+		t.Fatalf("expected the heavy-field default, got %v", got)
+	}
+}
+
+// An explicit preference must win — silently adding omissions to a caller who
+// named the shape they wanted is worse than the bytes it saves.
+func TestResolveExclude_RespectsExplicitChoice(t *testing.T) {
+	if got := resolveExclude(nil, []string{"tss"}, false); len(got) != 1 || got[0] != "tss" {
+		t.Fatalf("explicit exclude should be used verbatim, got %v", got)
+	}
+	if got := resolveExclude([]string{"key"}, nil, false); len(got) != 0 {
+		t.Fatalf("explicit fields should suppress the default exclude, got %v", got)
+	}
+	if got := resolveExclude(nil, nil, true); len(got) != 0 {
+		t.Fatalf("include_heavy should suppress the default, got %v", got)
+	}
+}
+
+func TestTool_WorkoutsGet_OmitsHeavyFieldsByDefault(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"totalDistance":100,"polyline":"HUGE","extensions":[{"type":"SummaryExtension"}]},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+
+	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1"})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if _, ok := sc["polyline"]; ok {
+		t.Fatalf("polyline should be omitted by default: %v", sc)
+	}
+	if _, ok := sc["extensions"]; ok {
+		t.Fatalf("extensions should be omitted by default: %v", sc)
+	}
+	if sc["totalDistance"] != float64(100) {
+		t.Fatalf("everything else must survive: %v", sc)
+	}
+
+	res = callTool(t, cs, "workouts_get", map[string]any{"key": "w1", "include_heavy": true})
+	mustOK(t, res)
+	sc = res.StructuredContent.(map[string]any)
+	if sc["polyline"] != "HUGE" {
+		t.Fatalf("include_heavy should return polyline: %v", sc)
+	}
+	if _, ok := sc["extensions"]; !ok {
+		t.Fatalf("include_heavy should return extensions: %v", sc)
 	}
 }

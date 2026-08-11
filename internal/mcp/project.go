@@ -32,3 +32,21 @@ func projectView(v any, fields, exclude []string) (any, error) {
 	}
 	return out, nil
 }
+
+// heavyFields are omitted from workout responses unless the caller asks for
+// them. polyline and extensions together are most of the bytes in both the
+// list page and the detail response, and an agent asking an attribute-oriented
+// question — when did I run, what was it tagged — needs neither.
+var heavyFields = []string{"polyline", "extensions"}
+
+// resolveExclude picks the exclude list for a workout tool call.
+//
+// The default omission applies only when the caller expressed no preference.
+// Any explicit fields or exclude means they have thought about the shape they
+// want, and second-guessing that would be worse than the bytes it saves.
+func resolveExclude(fields, exclude []string, includeHeavy bool) []string {
+	if includeHeavy || len(fields) > 0 || len(exclude) > 0 {
+		return exclude
+	}
+	return heavyFields
+}
