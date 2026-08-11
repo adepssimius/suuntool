@@ -109,16 +109,24 @@ func TestWorkoutsList_Stream_RespectsLimitCap(t *testing.T) {
 	t.Setenv("SUUNTOOL_SESSION_FILE", sessionFile)
 	t.Setenv("SUUNTOOL_BASE_URL", srv.URL+"/")
 
-	// Capture stdout.
+	// Capture stdout. The reader has to drain concurrently: 230 NDJSON records
+	// overflow the 64KB pipe buffer, so reading only after Execute() returns
+	// deadlocks the writer against a full pipe.
 	origStdout := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 	defer func() { os.Stdout = origStdout }()
 
+	drained := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		drained <- b
+	}()
+
 	rootCmd.SetArgs([]string{"workouts", "list", "--stream", "--limit", "230", "-o", ""})
 	require.NoError(t, rootCmd.Execute())
 	w.Close()
-	got, _ := io.ReadAll(r)
+	got := <-drained
 	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
 	assert.Len(t, lines, 230)
 }
