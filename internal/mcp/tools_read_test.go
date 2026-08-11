@@ -474,3 +474,93 @@ func gzipLines(t *testing.T, lines []string) []byte {
 	}
 	return buf.Bytes()
 }
+
+// polyline and extensions dominate the detail payload; dropping them is what
+// keeps an attribute-oriented question inside the MCP response cap.
+func TestTool_WorkoutsGet_ExcludeDropsHeavyFields(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"totalDistance":100,"polyline":"HUGE","extensions":[{"type":"SummaryExtension"}]},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_get", map[string]any{
+		"key":     "w1",
+		"exclude": []any{"polyline", "extensions"},
+	})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if _, ok := sc["polyline"]; ok {
+		t.Fatalf("polyline should be excluded: %v", sc)
+	}
+	if _, ok := sc["extensions"]; ok {
+		t.Fatalf("extensions should be excluded: %v", sc)
+	}
+	if sc["key"] != "w1" {
+		t.Fatalf("key should survive: %v", sc)
+	}
+	if sc["activityName"] != "RUNNING" {
+		t.Fatalf("enrichment should survive projection: %v", sc)
+	}
+}
+
+func TestTool_WorkoutsGet_FieldsKeepsOnlyRequested(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"totalDistance":100,"polyline":"HUGE"},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_get", map[string]any{
+		"key":    "w1",
+		"fields": []any{"key", "totalDistance"},
+	})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if len(sc) != 2 {
+		t.Fatalf("expected exactly the 2 requested keys, got %v", sc)
+	}
+	if sc["key"] != "w1" || sc["totalDistance"] != float64(100) {
+		t.Fatalf("wrong projection: %v", sc)
+	}
+}
+
+func TestTool_WorkoutsList_ExcludeAppliesPerItem(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts": `{"payload":[{"key":"w1","activityId":1,"polyline":"HUGE"},{"key":"w2","activityId":1,"polyline":"HUGE"}],"error":null,"metadata":{"until":42}}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_list", map[string]any{"exclude": []any{"polyline"}})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if sc["until"] != float64(42) {
+		t.Fatalf("pagination cursor must survive projection: %v", sc)
+	}
+	items := sc["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %v", items)
+	}
+	for _, it := range items {
+		m := it.(map[string]any)
+		if _, ok := m["polyline"]; ok {
+			t.Fatalf("polyline should be excluded from every item: %v", m)
+		}
+		if m["key"] == nil {
+			t.Fatalf("key should survive: %v", m)
+		}
+	}
+}
+
+// No projection args must leave the response byte-identical to before.
+func TestTool_WorkoutsGet_NoProjectionIsUnchanged(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/workouts/w1": `{"payload":{"key":"w1","activityId":1,"polyline":"KEEP"},"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "workouts_get", map[string]any{"key": "w1"})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	if sc["polyline"] != "KEEP" {
+		t.Fatalf("unprojected response should keep everything: %v", sc)
+	}
+}

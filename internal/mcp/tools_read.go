@@ -24,13 +24,23 @@ type profileUserArgs struct {
 }
 
 type workoutsListArgs struct {
-	SinceMS int64 `json:"since_ms,omitempty" jsonschema:"workouts modified after this unix-millisecond timestamp (0 = all)"`
-	Limit   int   `json:"limit,omitempty" jsonschema:"page size (default 20, server max 100)"`
-	Offset  int   `json:"offset,omitempty" jsonschema:"pagination offset"`
+	SinceMS int64    `json:"since_ms,omitempty" jsonschema:"workouts modified after this unix-millisecond timestamp (0 = all)"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"page size (default 20, server max 100)"`
+	Offset  int      `json:"offset,omitempty" jsonschema:"pagination offset"`
+	Fields  []string `json:"fields,omitempty" jsonschema:"keep only these top-level keys on each workout, e.g. ['key','startTime','activityId']. Empty = keep all."`
+	Exclude []string `json:"exclude,omitempty" jsonschema:"drop these top-level keys from each workout. Use ['polyline'] for attribute-oriented queries — polyline dominates a list page and a 100-item page is ~563KB unfiltered."`
 }
 
 type workoutKeyArgs struct {
 	Key string `json:"key" jsonschema:"the workout key (e.g. 6634ab12cd34ef5678901234)"`
+}
+
+// workoutsGetArgs is workoutKeyArgs plus projection. Kept separate because
+// workoutKeyArgs is shared with tools that have nothing to project.
+type workoutsGetArgs struct {
+	Key     string   `json:"key" jsonschema:"the workout key (e.g. 6634ab12cd34ef5678901234)"`
+	Fields  []string `json:"fields,omitempty" jsonschema:"keep only these top-level keys, e.g. ['key','startTime','totalDistance']. Empty = keep all."`
+	Exclude []string `json:"exclude,omitempty" jsonschema:"drop these top-level keys. Use ['polyline','extensions'] unless you need the sample streams — they dominate the ~2.9MB detail response and will otherwise blow the 1MB response cap."`
 }
 
 // workoutsSMLArgs controls the streams/downsample filter for workouts_sml.
@@ -207,7 +217,7 @@ func readRegistrars() []toolRegistrar {
 		func(s *sdkmcp.Server, d *deps) {
 			sdkmcp.AddTool(s, &sdkmcp.Tool{
 				Name:        "workouts_list",
-				Description: "List workouts (GET /v1/workouts). Paginated by since/limit/offset. Each item is enriched with activityName alongside the numeric activityId.",
+				Description: "List workouts (GET /v1/workouts). Paginated by since/limit/offset. Each item is enriched with activityName alongside the numeric activityId. Pass exclude:['polyline'] for attribute-oriented queries to shed most of the payload.",
 			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args workoutsListArgs) (*sdkmcp.CallToolResult, any, error) {
 				if e := authGate(d); e != nil {
 					return e, nil, nil
@@ -218,7 +228,11 @@ func readRegistrars() []toolRegistrar {
 				if err != nil {
 					return mapErrorToCallToolResult(err), nil, nil
 				}
-				return nil, enrichWorkoutList(v), nil
+				out, err := projectView(enrichWorkoutList(v), args.Fields, args.Exclude)
+				if err != nil {
+					return mapErrorToCallToolResult(err), nil, nil
+				}
+				return nil, out, nil
 			})
 		},
 
@@ -226,8 +240,8 @@ func readRegistrars() []toolRegistrar {
 		func(s *sdkmcp.Server, d *deps) {
 			sdkmcp.AddTool(s, &sdkmcp.Tool{
 				Name:        "workouts_get",
-				Description: "Fetch a single workout summary by key (GET /v1/workouts/{key}). Response includes activityName alongside the numeric activityId.",
-			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args workoutKeyArgs) (*sdkmcp.CallToolResult, any, error) {
+				Description: "Fetch a single workout summary by key (GET /v1/workouts/{key}). Response includes activityName alongside the numeric activityId. The unfiltered detail payload is several MB — pass exclude:['polyline','extensions'] unless you need the sample streams.",
+			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, args workoutsGetArgs) (*sdkmcp.CallToolResult, any, error) {
 				if e := authGate(d); e != nil {
 					return e, nil, nil
 				}
@@ -238,8 +252,11 @@ func readRegistrars() []toolRegistrar {
 				if v == nil {
 					return nil, nil, nil
 				}
-				enriched := enrichWorkoutDetail(*v)
-				return nil, enriched, nil
+				out, err := projectView(enrichWorkoutDetail(*v), args.Fields, args.Exclude)
+				if err != nil {
+					return mapErrorToCallToolResult(err), nil, nil
+				}
+				return nil, out, nil
 			})
 		},
 
