@@ -2,13 +2,15 @@ package output
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
 func TestProjectJSON_ArrayRoot(t *testing.T) {
 	in := []byte(`[{"a":1,"b":2,"c":3},{"a":10,"b":20,"c":30}]`)
-	out, err := projectJSON(in, []string{"a", "c"})
+	out, err := projectJSON(in, []string{"a", "c"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +29,7 @@ func TestProjectJSON_ArrayRoot(t *testing.T) {
 
 func TestProjectJSON_ItemsWrapper(t *testing.T) {
 	in := []byte(`{"items":[{"a":1,"b":2}],"until":99}`)
-	out, err := projectJSON(in, []string{"a"})
+	out, err := projectJSON(in, []string{"a"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func TestProjectJSON_ItemsWrapper(t *testing.T) {
 
 func TestProjectJSON_ObjectRoot(t *testing.T) {
 	in := []byte(`{"key":"abc","name":"X","total":42}`)
-	out, err := projectJSON(in, []string{"key", "total"})
+	out, err := projectJSON(in, []string{"key", "total"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestProjectJSON_ObjectRoot(t *testing.T) {
 
 func TestProjectJSON_EmptyFieldsIsPassthrough(t *testing.T) {
 	in := []byte(`{"a":1}`)
-	out, err := projectJSON(in, nil)
+	out, err := projectJSON(in, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +84,7 @@ func TestProjectJSON_EmptyFieldsIsPassthrough(t *testing.T) {
 
 func TestProjectJSON_UnknownFieldsSilentlyDropped(t *testing.T) {
 	in := []byte(`[{"a":1}]`)
-	out, err := projectJSON(in, []string{"a", "nope"})
+	out, err := projectJSON(in, []string{"a", "nope"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,5 +94,104 @@ func TestProjectJSON_UnknownFieldsSilentlyDropped(t *testing.T) {
 	}
 	if len(got) != 1 || got[0]["a"] != float64(1) || len(got[0]) != 1 {
 		t.Errorf("expected only 'a':1, got %v", got)
+	}
+}
+
+// --exclude exists because naming the ~50 keys you want in order to shed two
+// fat ones is not a usable interface.
+func TestProjectJSON_ExcludeDropsNamedKeys(t *testing.T) {
+	in := []byte(`{"key":"w1","startTime":1,"polyline":"HUGE","extensions":["big"]}`)
+	out, err := projectJSON(in, nil, []string{"polyline", "extensions"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["polyline"]; ok {
+		t.Fatalf("polyline should be gone: %s", out)
+	}
+	if _, ok := got["extensions"]; ok {
+		t.Fatalf("extensions should be gone: %s", out)
+	}
+	if got["key"] != "w1" || got["startTime"] != float64(1) {
+		t.Fatalf("unrelated keys must survive: %s", out)
+	}
+}
+
+func TestProjectJSON_ExcludeAppliesPerItemAndKeepsWrapper(t *testing.T) {
+	in := []byte(`{"items":[{"key":"w1","polyline":"HUGE"},{"key":"w2","polyline":"HUGE"}],"until":42}`)
+	out, err := projectJSON(in, nil, []string{"polyline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Items []map[string]any `json:"items"`
+		Until int              `json:"until"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Until != 42 {
+		t.Fatalf("pagination cursor must survive: %s", out)
+	}
+	for _, it := range got.Items {
+		if _, ok := it["polyline"]; ok {
+			t.Fatalf("polyline should be gone from every item: %s", out)
+		}
+		if it["key"] == nil {
+			t.Fatalf("key should survive: %s", out)
+		}
+	}
+}
+
+func TestProjectJSON_FieldsThenExclude(t *testing.T) {
+	in := []byte(`{"a":1,"b":2,"c":3}`)
+	out, err := projectJSON(in, []string{"a", "b"}, []string{"b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["a"] != float64(1) {
+		t.Fatalf("keep-then-drop should leave only a: %s", out)
+	}
+}
+
+func TestProjectJSON_UnknownNamesAreIgnored(t *testing.T) {
+	in := []byte(`{"a":1}`)
+	out, err := projectJSON(in, nil, []string{"nosuchkey"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["a"] != float64(1) {
+		t.Fatalf("excluding a missing key must be a no-op: %s", out)
+	}
+}
+
+// Writing to a file is exactly when the payload is big enough to want
+// projecting, so -o must not silently discard it.
+func TestRenderToFile_AppliesProjection(t *testing.T) {
+	path := t.TempDir() + "/out.json"
+	v := map[string]any{"key": "w1", "polyline": "HUGE"}
+	if err := RenderToFile(path, v, Opts{Format: "json", Exclude: []string{"polyline"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "polyline") {
+		t.Fatalf("-o path dropped the projection: %s", b)
+	}
+	if !strings.Contains(string(b), "w1") {
+		t.Fatalf("projected file lost its content: %s", b)
 	}
 }

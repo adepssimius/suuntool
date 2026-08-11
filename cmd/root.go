@@ -38,6 +38,7 @@ var (
 	flagTimeout time.Duration
 	flagConfig  string
 	flagFields  []string
+	flagExclude []string
 )
 
 var rootCmd = &cobra.Command{
@@ -80,6 +81,7 @@ func init() {
 	pf.DurationVar(&flagTimeout, "timeout", 30*time.Second, "HTTP timeout")
 	pf.StringVar(&flagConfig, "config", "", "Path to config file")
 	pf.StringSliceVar(&flagFields, "fields", nil, "Project output to these JSON fields (e.g. key,startTime). Forces JSON.")
+	pf.StringSliceVar(&flagExclude, "exclude", nil, "Drop these JSON fields from the output (e.g. polyline,extensions). Forces JSON.")
 
 	_ = viper.BindPFlag("format", pf.Lookup("format"))
 	_ = viper.BindPFlag("timeout", pf.Lookup("timeout"))
@@ -117,9 +119,10 @@ func authedClient() (*api.Client, *session.Session, error) {
 // renderOpts builds output.Opts from current flags.
 func renderOpts() output.Opts {
 	return output.Opts{
-		Format: flagFormat,
-		IsTTY:  output.IsStdoutTTY(),
-		Fields: flagFields,
+		Format:  flagFormat,
+		IsTTY:   output.IsStdoutTTY(),
+		Fields:  flagFields,
+		Exclude: flagExclude,
 	}
 }
 

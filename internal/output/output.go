@@ -17,6 +17,10 @@ type Opts struct {
 	// JSON keys before rendering. Forces JSON output (pretty rendering of an
 	// arbitrary projection isn't well-defined). See projectJSON for shape rules.
 	Fields []string
+	// Exclude, when non-empty, removes these JSON keys from the encoded output.
+	// The complement of Fields, for the common case where a couple of keys
+	// carry most of the bytes. Also forces JSON. Applied after Fields.
+	Exclude []string
 }
 
 // Prettier is implemented by values that know how to produce human-readable output.
@@ -52,8 +56,8 @@ func resolveFormat(f string, isTTY bool) string {
 
 // Render writes v to w in the format specified by opts.
 func Render(w io.Writer, v any, opts Opts) error {
-	if len(opts.Fields) > 0 {
-		return renderProjected(w, v, opts.Fields)
+	if len(opts.Fields) > 0 || len(opts.Exclude) > 0 {
+		return renderProjected(w, v, opts.Fields, opts.Exclude)
 	}
 	switch resolveFormat(opts.Format, opts.IsTTY) {
 	case "pretty":
@@ -101,15 +105,11 @@ func joinTSV(cells []string) string {
 	return strings.Join(scrubbed, "\t")
 }
 
-// renderProjected encodes v to JSON, keeps only the requested fields, and
+// renderProjected encodes v to JSON, reshapes it per fields/exclude, and
 // writes the result. Always JSON — pretty mode is bypassed because a projected
 // row no longer matches the type's hand-tuned table layout.
-func renderProjected(w io.Writer, v any, fields []string) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	out, err := projectJSON(raw, fields)
+func renderProjected(w io.Writer, v any, fields, exclude []string) error {
+	out, err := Project(v, fields, exclude)
 	if err != nil {
 		return err
 	}
@@ -174,5 +174,7 @@ func RenderToFile(path string, v any, opts Opts) error {
 	}
 	defer f.Close()
 
-	return Render(f, v, Opts{Format: resolved, IsTTY: false})
+	// Fields/Exclude must survive the -o path: writing to a file is exactly
+	// when the payload is large enough to want projecting.
+	return Render(f, v, Opts{Format: resolved, IsTTY: false, Fields: opts.Fields, Exclude: opts.Exclude})
 }

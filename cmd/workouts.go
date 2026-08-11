@@ -123,6 +123,7 @@ stdout or, with -o, to a file. Mutually exclusive with --summary.`,
   suuntool workouts list --since last-month --format json
   suuntool workouts list --since 2026-01-01 -o workouts.json
   suuntool workouts list --limit 100 --summary
+  suuntool workouts list --limit 100 --exclude polyline
   suuntool workouts list --since 2025-01-01 --stream > 2025.ndjson`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if workoutsListStream && workoutsListSummary {
@@ -253,7 +254,9 @@ var workoutsGetCmd = &cobra.Command{
 	Short: "Fetch a single workout by key",
 	Args:  cobra.ExactArgs(1),
 	Example: `  suuntool workouts get abc123
-  suuntool workouts get abc123 --format json`,
+  suuntool workouts get abc123 --format json
+  suuntool workouts get abc123 --exclude polyline,extensions
+  suuntool workouts get abc123 --fields key,startTime,totalDistance`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := authedClient()
 		if err != nil {
