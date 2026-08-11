@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // AskoResponse is the standard envelope returned by /apiserver/* endpoints.
@@ -14,8 +15,39 @@ type AskoResponse[T any] struct {
 }
 
 type AskoError struct {
-	Code        int    `json:"code"`
-	Description string `json:"description"`
+	Code        AskoCode `json:"code"`
+	Description string   `json:"description"`
+}
+
+// AskoCode is a Suunto error code.
+//
+// It is quoted on some routes and bare on others — fetching a nonexistent
+// workout returns {"error":{"code":"520","description":"Database error"}} with
+// a string — so an int field failed to unmarshal and the caller got a Go type
+// error instead of the server's own explanation. Accept either and render as a
+// string.
+type AskoCode string
+
+// UnmarshalJSON accepts a JSON string, number, or null.
+func (c *AskoCode) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "null" {
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+		*c = AskoCode(v)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	*c = AskoCode(n.String())
+	return nil
 }
 
 // DecodeAsko parses body into an AskoResponse[T] and surfaces server errors as *Error.
@@ -37,9 +69,25 @@ func DecodeAskoWithMeta[T any](body []byte) (T, json.RawMessage, error) {
 	if resp.Error != nil {
 		return zero, nil, &Error{
 			Code:    "SERVER",
-			Message: fmt.Sprintf("asko error %d: %s", resp.Error.Code, resp.Error.Description),
+			Message: askoErrorMessage(resp.Error),
 			Exit:    5,
 		}
 	}
 	return resp.Payload, resp.Metadata, nil
+}
+
+// askoErrorMessage renders an envelope-level error. A code with no description
+// still names the code rather than trailing off after the colon.
+func askoErrorMessage(e *AskoError) string {
+	code := string(e.Code)
+	desc := strings.TrimSpace(e.Description)
+	switch {
+	case code == "" && desc == "":
+		return "server reported an error with no code or description"
+	case desc == "":
+		return fmt.Sprintf("asko error %s (server sent no description)", code)
+	case code == "":
+		return desc
+	}
+	return fmt.Sprintf("asko error %s: %s", code, desc)
 }
