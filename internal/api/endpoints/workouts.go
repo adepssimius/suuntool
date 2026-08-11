@@ -71,8 +71,76 @@ func (t *TagID) UnmarshalJSON(b []byte) error {
 // WorkoutUserTag is one entry of the workout's userTagData array — a tag id
 // with its name already resolved by the server.
 type WorkoutUserTag struct {
-	ID   TagID  `json:"id"`
-	Name string `json:"name,omitempty"`
+	ID               TagID  `json:"id"`
+	Name             string `json:"name,omitempty"`
+	LastAddedDate    int64  `json:"lastAddedDate,omitempty"`    // unix ms
+	LastModifiedDate int64  `json:"lastModifiedDate,omitempty"` // unix ms
+}
+
+// WorkoutCadence is the cadence summary block.
+type WorkoutCadence struct {
+	Avg *float64 `json:"avg,omitempty"`
+	Max *float64 `json:"max,omitempty"`
+}
+
+// RouteRanking is where this workout placed among the user's own efforts on
+// the same route.
+type RouteRanking struct {
+	OriginalRanking          *int `json:"originalRanking,omitempty"`
+	OriginalNumberOfWorkouts *int `json:"originalNumberOfWorkouts,omitempty"`
+}
+
+// WorkoutRankings groups the per-route rankings block.
+type WorkoutRankings struct {
+	TotalTimeOnRouteRanking *RouteRanking `json:"totalTimeOnRouteRanking,omitempty"`
+}
+
+// ZoneSenseThreshold is a heart-rate threshold. "bmp" is Suunto's spelling on
+// the wire — presumably a transposition of bpm — and is kept verbatim so the
+// tag matches what the server actually sends.
+type ZoneSenseThreshold struct {
+	Bmp *float64 `json:"bmp,omitempty"`
+}
+
+// ZoneSenseZones is the time-in-zone breakdown carried by zoneSense. The
+// thresholds are objects, not bare numbers, and arrive null on most workouts.
+type ZoneSenseZones struct {
+	AerobicThreshold      *ZoneSenseThreshold `json:"aerobicThreshold,omitempty"`
+	AnaerobicThreshold    *ZoneSenseThreshold `json:"anaerobicThreshold,omitempty"`
+	TimeInAerobicZoneMs   *int64              `json:"timeInAerobicZoneMs,omitempty"`
+	TimeInAnaerobicZoneMs *int64              `json:"timeInAnaerobicZoneMs,omitempty"`
+	TimeInVo2MaxZoneMs    *int64              `json:"timeInVo2MaxZoneMs,omitempty"`
+}
+
+// WorkoutZoneSense is Suunto's ZoneSense effort block.
+type WorkoutZoneSense struct {
+	AerobicBaseline    *float64        `json:"aerobicBaseline,omitempty"`
+	CumulativeBaseline *float64        `json:"cumulativeBaseline,omitempty"`
+	Zones              *ZoneSenseZones `json:"zones,omitempty"`
+}
+
+// WorkoutPhoto is one entry of the workout's photos array.
+type WorkoutPhoto struct {
+	Key                 string          `json:"key"`
+	WorkoutKey          string          `json:"workoutKey,omitempty"`
+	Username            string          `json:"username,omitempty"`
+	Description         string          `json:"description,omitempty"`
+	URL                 string          `json:"url,omitempty"`
+	Width               *int            `json:"width,omitempty"`
+	Height              *int            `json:"height,omitempty"`
+	Timestamp           int64           `json:"timestamp,omitempty"` // unix ms
+	TotalTime           *float64        `json:"totalTime,omitempty"` // seconds into the workout
+	CoverImage          bool            `json:"coverImage"`
+	ContentReviewStatus *int            `json:"contentReviewStatus,omitempty"`
+	Location            json.RawMessage `json:"location,omitempty"` // null on every sampled photo
+}
+
+// WorkoutReaction is one entry of the workout's reactions array — a reaction
+// emoji with its count and whether the authenticated user is among them.
+type WorkoutReaction struct {
+	UTFCode     string `json:"utfCode"`
+	Count       *int   `json:"count,omitempty"`
+	UserReacted bool   `json:"userReacted"`
 }
 
 // RemoteSyncedWorkout is the shape returned by /v1/workouts (list),
@@ -143,6 +211,13 @@ type RemoteSyncedWorkout struct {
 	PictureCount  int `json:"pictureCount"`
 	ViewCount     int `json:"viewCount"`
 
+	// Social content, returned inline by the list endpoint only when non-empty.
+	// Comments here duplicate /v1/workouts/comments/{key} but arrive for free.
+	Comments     []Comment         `json:"comments,omitempty"`
+	Reactions    []WorkoutReaction `json:"reactions,omitempty"`
+	Photos       []WorkoutPhoto    `json:"photos,omitempty"`
+	Achievements []string          `json:"achievements,omitempty"`
+
 	// Visibility. sharingFlags is the bitmask the count endpoint also takes;
 	// the per-channel flags mirror it.
 	SharingFlags       int   `json:"sharingFlags"`
@@ -164,12 +239,10 @@ type RemoteSyncedWorkout struct {
 	CenterPosition *LatLon        `json:"centerPosition,omitempty"`
 	Polyline       string         `json:"polyline,omitempty"`
 
-	// Shapes not yet confirmed against a live response. Kept as RawMessage so
-	// they round-trip losslessly instead of risking a decode failure on a
-	// guessed type; promote them to concrete structs once verified.
-	Cadence   json.RawMessage `json:"cadence,omitempty"`
-	Rankings  json.RawMessage `json:"rankings,omitempty"`
-	ZoneSense json.RawMessage `json:"zoneSense,omitempty"`
+	// Effort/ranking blocks, typed against live responses.
+	Cadence   *WorkoutCadence   `json:"cadence,omitempty"`
+	Rankings  *WorkoutRankings  `json:"rankings,omitempty"`
+	ZoneSense *WorkoutZoneSense `json:"zoneSense,omitempty"`
 }
 
 // Tags returns the workout's tag names, preferring the server-resolved names

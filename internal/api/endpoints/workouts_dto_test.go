@@ -52,8 +52,15 @@ const fullWorkoutJSON = `{
   "timeInZone5": 600.0,
   "description": "long loop with a friend",
   "userTags": ["t1", "t2"],
-  "userTagData": [{"id": "t1", "name": "hiking"}, {"id": "t2", "name": "with-company"}],
+  "userTagData": [
+    {"id": "t1", "name": "hiking", "lastAddedDate": 1700000000000, "lastModifiedDate": 1700000000000},
+    {"id": "t2", "name": "with-company", "lastAddedDate": 1700000000000, "lastModifiedDate": 1700000000000}
+  ],
   "suuntoTags": ["TRAIL"],
+  "achievements": ["LONGEST_HIKE"],
+  "photos": [{"key":"p1","workoutKey":"wk1","username":"alice","description":"summit","url":"https://example.com/p1.jpg","width":1200,"height":900,"timestamp":1700000000000,"totalTime":1800.0,"coverImage":true,"contentReviewStatus":1,"location":null}],
+  "comments": [{"key":"c1","comment":"nice one","username":"bob","timestamp":1700000000000,"realname":"Bob","profilePictureUrl":null}],
+  "reactions": [{"utfCode":"1f44d","count":2,"userReacted":true}],
   "commentCount": 3,
   "reactionCount": 4,
   "pictureCount": 5,
@@ -68,13 +75,23 @@ const fullWorkoutJSON = `{
   "hrdata": {"max": 180.0, "avg": 150.0},
   "tss": {"trainingStressScore": 80.0},
   "tssList": [{"trainingStressScore": 80.0}],
-  "startPosition": {"latitude": 10.5, "longitude": -20.25},
-  "stopPosition": {"latitude": 10.6, "longitude": -20.26},
-  "centerPosition": {"latitude": 10.55, "longitude": -20.255},
+  "startPosition": {"x": -20.25, "y": 10.5},
+  "stopPosition": {"x": -20.26, "y": 10.6},
+  "centerPosition": {"x": -20.255, "y": 10.55},
   "polyline": "abc123",
-  "cadence": {"avg": 82.0},
-  "rankings": {"overall": 5},
-  "zoneSense": {"aerobic": 0.6},
+  "cadence": {"avg": 82.0, "max": 94.0},
+  "rankings": {"totalTimeOnRouteRanking": {"originalRanking": 3, "originalNumberOfWorkouts": 11}},
+  "zoneSense": {
+    "aerobicBaseline": 0.6,
+    "cumulativeBaseline": 0.8,
+    "zones": {
+      "aerobicThreshold": {"bmp": 138.5},
+      "anaerobicThreshold": {"bmp": 179.0},
+      "timeInAerobicZoneMs": 1200000,
+      "timeInAnaerobicZoneMs": 300000,
+      "timeInVo2MaxZoneMs": 60000
+    }
+  },
   "extensions": [{"type": "SummaryExtension"}]
 }`
 
@@ -233,4 +250,49 @@ func TestWorkoutDetailPretty_ShowsDescriptionAndTags(t *testing.T) {
 	assert.Contains(t, out, "long loop with a friend")
 	assert.Contains(t, out, "hiking, with-company")
 	assert.Contains(t, out, "TRAIL")
+}
+
+// zoneSense thresholds are objects, not bare numbers. Typing them as float64
+// cost the value silently, since the decoder tolerates type mismatches.
+func TestGetWorkout_DecodesZoneSenseThresholds(t *testing.T) {
+	srv := workoutServer(t, fullWorkoutJSON)
+	defer srv.Close()
+
+	client := api.NewClient(srv.URL+"/v1/", "SK", 0)
+	w, err := endpoints.GetWorkout(context.Background(), client, "wk1")
+	require.NoError(t, err)
+
+	require.NotNil(t, w.ZoneSense)
+	require.NotNil(t, w.ZoneSense.Zones)
+	require.NotNil(t, w.ZoneSense.Zones.AerobicThreshold)
+	require.NotNil(t, w.ZoneSense.Zones.AerobicThreshold.Bmp)
+	assert.Equal(t, 138.5, *w.ZoneSense.Zones.AerobicThreshold.Bmp)
+	require.NotNil(t, w.ZoneSense.Zones.TimeInAerobicZoneMs)
+	assert.Equal(t, int64(1200000), *w.ZoneSense.Zones.TimeInAerobicZoneMs)
+}
+
+func TestGetWorkout_DecodesSocialContent(t *testing.T) {
+	srv := workoutServer(t, fullWorkoutJSON)
+	defer srv.Close()
+
+	client := api.NewClient(srv.URL+"/v1/", "SK", 0)
+	w, err := endpoints.GetWorkout(context.Background(), client, "wk1")
+	require.NoError(t, err)
+
+	require.Len(t, w.Photos, 1)
+	assert.Equal(t, "summit", w.Photos[0].Description)
+	assert.True(t, w.Photos[0].CoverImage)
+	require.Len(t, w.Comments, 1)
+	assert.Equal(t, "Bob", w.Comments[0].RealName, "inline comments carry realname")
+	require.Len(t, w.Reactions, 1)
+	assert.Equal(t, "1f44d", w.Reactions[0].UTFCode)
+	assert.Equal(t, []string{"LONGEST_HIKE"}, w.Achievements)
+	require.NotNil(t, w.Cadence)
+	require.NotNil(t, w.Cadence.Max)
+	assert.Equal(t, 94.0, *w.Cadence.Max)
+	require.NotNil(t, w.Rankings)
+	require.NotNil(t, w.Rankings.TotalTimeOnRouteRanking)
+	assert.Equal(t, 3, *w.Rankings.TotalTimeOnRouteRanking.OriginalRanking)
+	require.Len(t, w.UserTagData, 2)
+	assert.Equal(t, int64(1700000000000), w.UserTagData[0].LastAddedDate)
 }

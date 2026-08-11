@@ -9,12 +9,16 @@ import (
 	"github.com/tajchert/suuntool/internal/api"
 )
 
-// Comment is one entry returned by /v1/workouts/comments/{key}.
+// Comment is one entry returned by /v1/workouts/comments/{key}, and also the
+// element type of the workout's inline `comments` array. RealName and
+// ProfilePictureURL are only populated on the inline copies.
 type Comment struct {
-	Key       string `json:"key"`
-	Comment   string `json:"comment"`
-	Username  string `json:"username"`
-	Timestamp int64  `json:"timestamp"` // unix ms
+	Key               string `json:"key"`
+	Comment           string `json:"comment"`
+	Username          string `json:"username"`
+	Timestamp         int64  `json:"timestamp"` // unix ms
+	RealName          string `json:"realname,omitempty"`
+	ProfilePictureURL string `json:"profilePictureUrl,omitempty"`
 }
 
 // Pretty returns a single formatted line for the comment.
