@@ -255,7 +255,7 @@ func writeRegistrars() []toolRegistrar {
 		func(s *sdkmcp.Server, d *deps) {
 			sdkmcp.AddTool(s, &sdkmcp.Tool{
 				Name:        "user_tag_create",
-				Description: "Add a tag to the account's vocabulary (POST /v1/user/tag). Call user_tags first — creating a duplicate name is not prevented by suuntool. The new tag's id is what workouts_edit needs to set userTags.",
+				Description: "Add a tag to the account's vocabulary (POST /v1/user/tag). IRREVERSIBLE: the API exposes no delete route, so a tag created here can only be removed from the Suunto app. Call user_tags first to avoid creating a near-duplicate of an existing name. The new tag's id is what workouts_edit needs to set userTags.",
 			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, a userTagCreateArgs) (*sdkmcp.CallToolResult, any, error) {
 				if e := authGate(d); e != nil {
 					return e, nil, nil

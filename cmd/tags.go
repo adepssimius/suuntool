@@ -44,7 +44,14 @@ var tagsListCmd = &cobra.Command{
 var tagsCreateCmd = &cobra.Command{
 	Use:   "create <name>",
 	Short: "Create a tag (POST /v1/user/tag)",
-	Args:  cobra.ExactArgs(1),
+	Long: `Add a tag to your vocabulary.
+
+There is no delete route: DELETE and POST against /v1/user/tag/{id},
+/v1/user/tags/{id} and /v1/user/tag/delete/{id} all answer exactly as an
+unrouted path does, while a real route answers with an error envelope. Removing
+a tag appears to require the Suunto app, so treat a name here as permanent and
+run 'suuntool tags list' first to avoid near-duplicates.`,
+	Args: cobra.ExactArgs(1),
 	Example: `  suuntool tags create "with-company"
   suuntool tags create "long-run" --format json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
