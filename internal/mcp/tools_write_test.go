@@ -229,3 +229,42 @@ func TestDestructive_Gating(t *testing.T) {
 		}
 	}
 }
+
+func TestTool_UserTagCreate(t *testing.T) {
+	var sawTOTP string
+	var sawBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v1/user/tag" {
+			t.Fatalf("unexpected: %s %s", r.Method, r.URL.Path)
+		}
+		sawTOTP = r.Header.Get("x-totp")
+		sawBody, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"payload":{"id":"t9","name":"with-company"},"error":null,"metadata":null}`))
+	}))
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "user_tag_create", map[string]any{"name": "with-company"})
+	mustOK(t, res)
+	if sawTOTP == "" {
+		t.Fatal("expected x-totp header on POST /user/tag")
+	}
+	if !strings.Contains(string(sawBody), `"with-company"`) {
+		t.Fatalf("body: %q", sawBody)
+	}
+}
+
+// The tag tools are tiered: reading the vocabulary is safe, creating one is not.
+func TestTool_UserTagCreate_HiddenWithoutAllowWrite(t *testing.T) {
+	cs := startTestServerGated(t, "http://127.0.0.1:1/v1/", "", authSession(), false, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.Name == "user_tag_create" {
+			t.Fatal("user_tag_create must not be registered without --allow-write")
+		}
+	}
+}

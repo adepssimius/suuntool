@@ -378,6 +378,23 @@ func readRegistrars() []toolRegistrar {
 		// wellness_sleepstages
 		makeWellnessTool("wellness_sleepstages", "List per-night sleep-stage timeline entries from Suunto 24/7 wellness (awake/REM/light/deep transitions). Returns newest first by default (order=desc); pass order=asc for chronological. Use limit to cap entries and since_ms to filter by start time.", endpoints.StreamSleepStages),
 
+		// user_tags
+		func(s *sdkmcp.Server, d *deps) {
+			sdkmcp.AddTool(s, &sdkmcp.Tool{
+				Name:        "user_tags",
+				Description: "List the account's workout tag vocabulary (GET /v1/user/tag), each entry an {id, name} pair with last-used dates. This is the only way to discover a tag id, which is what workouts_edit needs to set userTags. Small response.",
+			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+				if e := authGate(d); e != nil {
+					return e, nil, nil
+				}
+				v, err := endpoints.ListUserTags(ctx, d.client)
+				if err != nil {
+					return mapErrorToCallToolResult(err), nil, nil
+				}
+				return nil, v, nil
+			})
+		},
+
 		// activity_type_name (unauthed lookup; uses the embedded ActivityType table)
 		registerActivityNameTool,
 	}

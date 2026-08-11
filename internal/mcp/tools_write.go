@@ -36,6 +36,10 @@ type workoutsReactArgs struct {
 	Key string `json:"key" jsonschema:"the workout key to react on"`
 }
 
+type userTagCreateArgs struct {
+	Name string `json:"name" jsonschema:"the tag name to create (e.g. with-company)"`
+}
+
 type workoutsEditArgs struct {
 	Key   string         `json:"key" jsonschema:"workout key to update"`
 	Patch map[string]any `json:"patch" jsonschema:"attribute changes to apply (server-shaped JSON object)"`
@@ -244,6 +248,23 @@ func writeRegistrars() []toolRegistrar {
 					return mapErrorToCallToolResult(err), nil, nil
 				}
 				return nil, wkt, nil
+			})
+		},
+
+		// user_tag_create
+		func(s *sdkmcp.Server, d *deps) {
+			sdkmcp.AddTool(s, &sdkmcp.Tool{
+				Name:        "user_tag_create",
+				Description: "Add a tag to the account's vocabulary (POST /v1/user/tag). Call user_tags first — creating a duplicate name is not prevented by suuntool. The new tag's id is what workouts_edit needs to set userTags.",
+			}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, a userTagCreateArgs) (*sdkmcp.CallToolResult, any, error) {
+				if e := authGate(d); e != nil {
+					return e, nil, nil
+				}
+				v, err := endpoints.CreateUserTag(ctx, d.client, a.Name, session.TOTPHeaders(d.session))
+				if err != nil {
+					return mapErrorToCallToolResult(err), nil, nil
+				}
+				return nil, v, nil
 			})
 		},
 	}

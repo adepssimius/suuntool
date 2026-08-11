@@ -474,3 +474,29 @@ func gzipLines(t *testing.T, lines []string) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestTool_UserTags(t *testing.T) {
+	srv := newSuuntoStub(t, map[string]string{
+		"/v1/user/tag": `{"payload":[{"id":"t1","name":"with-company"},{"id":"t2","name":"long-run"}],"error":null,"metadata":null}`,
+	})
+	defer srv.Close()
+	cs := startTestServer(t, srv.URL+"/v1/", "", authSession())
+	res := callTool(t, cs, "user_tags", map[string]any{})
+	mustOK(t, res)
+	sc := res.StructuredContent.(map[string]any)
+	items, ok := sc["items"].([]any)
+	if !ok || len(items) != 2 {
+		t.Fatalf("expected 2 tags, got %v", sc["items"])
+	}
+	if name := items[0].(map[string]any)["name"]; name != "with-company" {
+		t.Fatalf("expected tag name, got %v", name)
+	}
+}
+
+func TestTool_UserTags_AuthExpired(t *testing.T) {
+	cs := startTestServer(t, "http://127.0.0.1:1/v1/", "", nil)
+	res := callTool(t, cs, "user_tags", map[string]any{})
+	if !res.IsError {
+		t.Fatal("expected an error result without a session")
+	}
+}

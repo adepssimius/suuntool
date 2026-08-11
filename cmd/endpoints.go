@@ -18,6 +18,8 @@ var endpointTable = []endpointRow{
 	{"profile settings", "GET", "/v1/user/settings", true},
 	{"profile follow", "GET", "/v1/user/follow", true},
 	{"profile user <username>", "GET", "/v1/user/name/{username}", true},
+	{"tags list", "GET", "/v1/user/tag", true},
+	{"tags create <name>", "POST", "/v1/user/tag", true},
 	{"doctor", "GET", "/v1/servertime", false},
 	{"workouts list", "GET", "/v1/workouts", true},
 	{"workouts get <key>", "GET", "/v1/workouts/{key}", true},
