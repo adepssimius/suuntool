@@ -214,6 +214,12 @@ type RemoteSyncedWorkout struct {
 	Cadence   *WorkoutCadence   `json:"cadence,omitempty"`
 	Rankings  *WorkoutRankings  `json:"rankings,omitempty"`
 	ZoneSense *WorkoutZoneSense `json:"zoneSense,omitempty"`
+
+	// Extensions is returned by the list endpoint on every workout, not just by
+	// the detail endpoint, so it belongs here. It is also the heaviest field
+	// after polyline — roughly 40% of a 100-item page — which is what --exclude
+	// and the MCP tools' default projection are for.
+	Extensions []json.RawMessage `json:"extensions,omitempty"`
 }
 
 // Tags returns the workout's tag names, preferring the server-resolved names
@@ -237,10 +243,15 @@ func (w RemoteSyncedWorkout) Tags() []string {
 	return out
 }
 
-// RemoteSyncedWorkoutDetail adds heavier fields returned by /v1/workouts/{key}.
+// RemoteSyncedWorkoutDetail is the /v1/workouts/{key} response.
+//
+// It adds no fields. Compared field-by-field against live responses, the detail
+// endpoint returns a strict subset of what the list endpoint returns for the
+// same workout — photos and userTagData come back from the list and not from
+// detail. The type is kept because GetWorkout's signature and the MCP detail
+// view are built on it, but it is a naming convenience, not a richer shape.
 type RemoteSyncedWorkoutDetail struct {
 	RemoteSyncedWorkout
-	Extensions []json.RawMessage `json:"extensions,omitempty"`
 }
 
 // Pretty renders the full record as key/value lines. The one-line

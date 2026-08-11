@@ -202,8 +202,11 @@ func TestTool_WorkoutsList(t *testing.T) {
 	if _, ok := first["tssList"]; !ok {
 		t.Fatal("expected tssList in list item")
 	}
-	if _, ok := first["extensions"]; ok {
-		t.Fatal("extensions must not appear in list item")
+	// The list endpoint returns extensions on every workout, verified against
+	// live responses, so the list item carries them too. Callers who don't want
+	// the weight pass exclude:["extensions"].
+	if _, ok := first["extensions"]; !ok {
+		t.Fatal("expected extensions in list item")
 	}
 }
 
