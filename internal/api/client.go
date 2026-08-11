@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -93,13 +94,13 @@ func (c *Client) Do(ctx context.Context, method, path string, body io.Reader, he
 	case resp.StatusCode == 401:
 		return nil, &Error{Code: "AUTH_EXPIRED", Message: "session rejected", Hint: "Run: suuntool login", HTTP: 401, Exit: 4}
 	case resp.StatusCode == 403:
-		return nil, &Error{Code: "FORBIDDEN", Message: snippet(b), HTTP: 403, Exit: 7}
+		return nil, &Error{Code: "FORBIDDEN", Message: serverMessage(b), HTTP: 403, Exit: 7}
 	case resp.StatusCode == 404:
-		return nil, &Error{Code: "NOT_FOUND", Message: snippet(b), HTTP: 404, Exit: 6}
+		return nil, &Error{Code: "NOT_FOUND", Message: serverMessage(b), HTTP: 404, Exit: 6}
 	case resp.StatusCode >= 500:
-		return nil, &Error{Code: "SERVER", Message: snippet(b), HTTP: resp.StatusCode, Exit: 5}
+		return nil, &Error{Code: "SERVER", Message: serverMessage(b), HTTP: resp.StatusCode, Exit: 5}
 	default:
-		return nil, &Error{Code: "SERVER", Message: fmt.Sprintf("unexpected HTTP %d: %s", resp.StatusCode, snippet(b)), HTTP: resp.StatusCode, Exit: 5}
+		return nil, &Error{Code: "SERVER", Message: fmt.Sprintf("unexpected HTTP %d: %s", resp.StatusCode, serverMessage(b)), HTTP: resp.StatusCode, Exit: 5}
 	}
 }
 
@@ -114,10 +115,51 @@ func (c *Client) resolve(path string) (string, error) {
 	return u.String(), nil
 }
 
+// snippet renders a response body for use in an error message.
+//
+// The cap exists to keep an HTML error page from flooding the terminal, not to
+// ration information: at the old 200 bytes a Suunto error envelope was cut off
+// mid-description often enough that the message told you nothing you couldn't
+// have guessed from the status code. An empty body is reported as such rather
+// than producing "SERVER (HTTP 500): ".
 func snippet(b []byte) string {
-	const max = 200
-	if len(b) > max {
-		return string(b[:max]) + "…"
+	const max = 2048
+	s := strings.TrimSpace(string(b))
+	if s == "" {
+		return "empty response body"
 	}
-	return string(b)
+	if len(s) > max {
+		return s[:max] + "… (truncated)"
+	}
+	return s
+}
+
+// serverMessage turns a non-2xx body into the most useful message available:
+// the ASKO envelope's own error code and description when the body is one,
+// otherwise the body itself.
+//
+// Suunto reports failures two different ways — an HTTP status, and an error
+// object inside a 2xx-shaped envelope — and the envelope is where the readable
+// part lives. Digging it out is the difference between "500" and a sentence.
+func serverMessage(b []byte) string {
+	var env struct {
+		Error *struct {
+			Code        json.RawMessage `json:"code"`
+			Description string          `json:"description"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(b, &env); err != nil || env.Error == nil {
+		return snippet(b)
+	}
+	code := strings.Trim(string(env.Error.Code), `"`)
+	desc := strings.TrimSpace(env.Error.Description)
+	switch {
+	case code == "" && desc == "":
+		return snippet(b)
+	case desc == "":
+		return fmt.Sprintf("asko error %s (server sent no description)", code)
+	case code == "":
+		return desc
+	}
+	return fmt.Sprintf("asko error %s: %s", code, desc)
 }

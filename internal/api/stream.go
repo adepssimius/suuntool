@@ -62,13 +62,13 @@ func (c *Client) DoStream(ctx context.Context, method, path string, body io.Read
 		case resp.StatusCode == 401:
 			return nil, &Error{Code: "AUTH_EXPIRED", Message: "session rejected", Hint: "Run: suuntool login", HTTP: 401, Exit: 4}
 		case resp.StatusCode == 403:
-			return nil, &Error{Code: "FORBIDDEN", Message: snippet(b), HTTP: 403, Exit: 7}
+			return nil, &Error{Code: "FORBIDDEN", Message: serverMessage(b), HTTP: 403, Exit: 7}
 		case resp.StatusCode == 404:
-			return nil, &Error{Code: "NOT_FOUND", Message: snippet(b), HTTP: 404, Exit: 6}
+			return nil, &Error{Code: "NOT_FOUND", Message: serverMessage(b), HTTP: 404, Exit: 6}
 		case resp.StatusCode >= 500:
-			return nil, &Error{Code: "SERVER", Message: snippet(b), HTTP: resp.StatusCode, Exit: 5}
+			return nil, &Error{Code: "SERVER", Message: serverMessage(b), HTTP: resp.StatusCode, Exit: 5}
 		default:
-			return nil, &Error{Code: "SERVER", Message: snippet(b), HTTP: resp.StatusCode, Exit: 5}
+			return nil, &Error{Code: "SERVER", Message: serverMessage(b), HTTP: resp.StatusCode, Exit: 5}
 		}
 	}
 
